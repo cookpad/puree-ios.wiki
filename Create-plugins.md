@@ -1,6 +1,3 @@
-Create plugins
-========
-
 There are three types of plugins: `Filter`, `Output`, `Buffered Output`. 
 
 `Output` and `Buffered Output` are categorized Output plugins.
