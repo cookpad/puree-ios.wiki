@@ -90,14 +90,14 @@ Example:
 // Swift
 
 class ConsoleOutput: PUROutput {
-    override func configure(settings: [NSObject : AnyObject]!) {
+    override func configure(settings: [String : AnyObject]) {
         super.configure(settings)
 
         // configure output plugin
     }
 
-    override func emitLog(log: PURLog!) {
-        println("tag: \(log.tag), date: \(log.date), \(log.userInfo)")
+    override func emitLog(log: PURLog) {
+        print("tag: \(log.tag), date: \(log.date), \(log.userInfo)")
     }
 }
 ```
