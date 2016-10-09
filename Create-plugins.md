@@ -19,22 +19,23 @@ Example:
 // Swift
 
 class ActivityFilter: PURFilter {
-    override func configure(settings: [NSObject : AnyObject]!) {
-        super.configure(settings)
+    override func configure(settings: [String : Any]) {
+        super.configure(settings: settings)
 
         // configure filter plugin
     }
 
-    override func logsWithObject(object: AnyObject!, tag: String!, captured: String!) -> [AnyObject]! {
-        let currentDate = self.logger.currentDate()
+    override func logs(object: Any, tag: String, captured: String?) -> [PURLog] {
+        let currentDate = logger.currentDate()
 
-        if let recipe = object as? Recipe {
+        switch object {
+        case let recipe as Recipe:
             return [PURLog(tag: tag, date: currentDate, userInfo: ["recipe_id": recipe.identifier, "recipe_title": recipe.title])]
-        } else if let bargainItem = object as? BargainItem {
+        case let bargainItem as BargainItem:
             return [PURLog(tag: tag, date: currentDate, userInfo: ["item_id": bargainItem.identifier, "item_name": bargainItem.name])]
+        default:
+            return []
         }
-
-        return nil;
     }
 }
 ```
@@ -42,22 +43,22 @@ class ActivityFilter: PURFilter {
 ```objective-c
 // Objective-C
 
-#import <Puree.h>
+#import <Puree/Puree.h>
 
-@interface ActivityFilter : PURFilter
+@interface ActivityFilter: PURFilter
 
 @end
 
 @implementation ActivityFilter
 
-- (void)configure:(NSDictionary *)settings
+- (void)configure:(NSDictionary<NSString *,id> *)settings
 {
     [super configure:settings];
 
     // configure filter plugin
 }
 
-- (NSArray *)logsWithObject:(id)object tag:(NSString *)tag captured:(NSString *)captured
+- (NSArray<PURLog *> *)logsWithObject:(id)object tag:(NSString *)tag captured:(NSString *)captured
 {
     NSDate *currentDate = [self.logger currentDate];
 
@@ -66,16 +67,17 @@ class ActivityFilter: PURFilter {
         return @[[[PURLog alloc] initWithTag:tag date:currentDate userInfo:@{@"recipe_id": recipe.identifier, @"recipe_title": recipe.title}]];
     } else if ([object isKindOfClass:[BargainItem class]]) {
         BargainItem *bargainItem = object;
-        return @[[[PURLog alloc] initWithTag:tag date:currentDate userInfo:@{@"item_id": bargainItem.identifier, @"item_name": bargainItem.title}]];
+        return @[[[PURLog alloc] initWithTag:tag date:currentDate userInfo:@{@"item_id": bargainItem.identifier, @"item_name": bargainItem.name}]];
     }
-
-    return nil;
+    return @[];
 }
+
+@end
 ```
 
 ## Output plugin
 
-![](https://github.com/cookpad/puree-ios/blob/master/images/output_plugin.png)
+![](https://github.com/cookpad/puree-ios/raw/master/images/output_plugin.png)
 
 Role of Output plugin is output log.
 This type plugin is unbuffered, no retry.
@@ -90,13 +92,13 @@ Example:
 // Swift
 
 class ConsoleOutput: PUROutput {
-    override func configure(settings: [String : AnyObject]) {
-        super.configure(settings)
+    override func configure(settings: [String : Any]) {
+        super.configure(settings: settings)
 
         // configure output plugin
     }
 
-    override func emitLog(log: PURLog) {
+    override func emit(log: PURLog) {
         print("tag: \(log.tag), date: \(log.date), \(log.userInfo)")
     }
 }
@@ -105,7 +107,7 @@ class ConsoleOutput: PUROutput {
 ```objective-c
 // Objective-C
 
-#import <Puree.h>
+#import <Puree/Puree.h>
 
 @interface ConsoleOutput : PUROutput
 
@@ -113,7 +115,7 @@ class ConsoleOutput: PUROutput {
 
 @implementation ConsoleOutput
 
-- (void)configure:(NSDictionary *)settings
+- (void)configure:(NSDictionary<NSString *,id> *)settings
 {
     [super configure:settings];
 
@@ -124,6 +126,8 @@ class ConsoleOutput: PUROutput {
 {
     NSLog(@"tag: %@, date: %@, %@", log.tag, log.date, log.userInfo);
 }
+
+@end
 ```
 
 PUROutput class has special method and call suitable timing.
@@ -134,7 +138,7 @@ PUROutput class has special method and call suitable timing.
 
 ## Buffered output plugin
 
-![](https://github.com/cookpad/puree-ios/blob/master/images/buffered_output_plugin.png)
+![](https://github.com/cookpad/puree-ios/raw/master/images/buffered_output_plugin.png)
 
 Buffered output plugin is one of output plugin.
 This type plugin buffer logs, and retry output process in failure situation.
@@ -153,31 +157,36 @@ Example:
 // Swift
 
 class LogServerOutput: PURBufferedOutput {
-    override func configure(settings: [NSObject : AnyObject]!) {
-        super.configure(settings)
+    override func configure(settings: [String : Any]) {
+        super.configure(settings: settings)
 
         // configure buffered output plugin
     }
 
-    override func writeChunk(chunk: PURBufferedOutputChunk!, completion: ((Bool) -> Void)!) {
-        let logs = chunk.logs.map { (object: AnyObject) -> NSDictionary in
-            let log = object as PURLog
+    override func write(chunk: PURBufferedOutputChunk, completion: @escaping (Bool) -> Void) {
+        let logDictList: [[String : Any]] = chunk.logs.map { log in
             var logDict = log.userInfo
             logDict["date"] = log.date
             return logDict
-        };
+        }
 
-        let logData = NSJSONSerialization.dataWithJSONObject(logs, options: nil, error: nil)
-        let request = NSURLRequest(URL: NSURL(string:"https://logserver")!)
-        let task = NSURLSession.sharedSession().uploadTaskWithRequest(request, fromData: logData, completionHandler:{
-            (data:NSData!, response:NSURLResponse!, error:NSError!) -> Void in
-            let httpResponse = response as NSHTTPURLResponse
+        guard let logData = try? JSONSerialization.data(withJSONObject: logDictList, options: []) else {
+            fatalError("cannot convert to JSON")
+        }
+
+        let request = URLRequest(url: URL(string:"https://logserver")!)
+        let task = URLSession.shared.uploadTask(with: request, from: logData) { data, response, error in
+            guard let httpResponse = response as? HTTPURLResponse else {
+                completion(false)
+                return
+            }
+
             if error != nil || httpResponse.statusCode != 201 {
                 completion(false)
                 return
             }
             completion(true)
-        })
+        }
         task.resume()
     }
 }
@@ -186,15 +195,15 @@ class LogServerOutput: PURBufferedOutput {
 ```objective-c
 // Objective-C
 
-#import <Puree.h>
+#import <Puree/Puree.h>
 
-@interface LogServerOutput : PURBufferedOutput
+@interface LogServerOutput: PURBufferedOutput
 
 @end
 
 @implementation LogServerOutput
 
-- (void)configure:(NSDictionary *)settings
+- (void)configure:(NSDictionary<NSString *,id> *)settings
 {
     [super configure:settings];
 
